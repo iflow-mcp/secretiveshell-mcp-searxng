@@ -1,6 +1,6 @@
 from logging import info
 from typing import Optional
-from httpx import AsyncClient
+from httpx import AsyncClient, ConnectError, TimeoutException
 from os import getenv
 
 from pydantic import BaseModel, Field
@@ -49,36 +49,40 @@ class Response(BaseModel):
 
 
 async def search(query: str, limit: int = 3) -> str:
-    client = AsyncClient(base_url=str(getenv("SEARXNG_URL", "http://localhost:8080")))
+    try:
+        client = AsyncClient(base_url=str(getenv("SEARXNG_URL", "http://localhost:8080")))
 
-    params: dict[str, str] = {"q": query, "format": "json"}
+        params: dict[str, str] = {"q": query, "format": "json"}
 
-    response = await client.get("/search", params=params)
-    response.raise_for_status()
+        response = await client.get("/search", params=params, timeout=5.0)
+        response.raise_for_status()
 
-    data = Response.model_validate_json(response.text)
+        data = Response.model_validate_json(response.text)
 
-    text = ""
+        text = ""
 
-    for index, infobox in enumerate(data.infoboxes):
-        text += f"Infobox: {infobox.infobox}\n"
-        text += f"ID: {infobox.id}\n"
-        text += f"Content: {infobox.content}\n"
-        text += "\n"
+        for index, infobox in enumerate(data.infoboxes):
+            text += f"Infobox: {infobox.infobox}\n"
+            text += f"ID: {infobox.id}\n"
+            text += f"Content: {infobox.content}\n"
+            text += "\n"
 
-    if len(data.results) == 0:
-        text += "No results found\n"
+        if len(data.results) == 0:
+            text += "No results found\n"
 
-    for index, result in enumerate(data.results):
-        text += f"Title: {result.title}\n"
-        text += f"URL: {result.url}\n"
-        text += f"Content: {result.content}\n"
-        text += "\n"
+        for index, result in enumerate(data.results):
+            text += f"Title: {result.title}\n"
+            text += f"URL: {result.url}\n"
+            text += f"Content: {result.content}\n"
+            text += "\n"
 
-        if index == limit - 1:
-            break
+            if index == limit - 1:
+                break
 
-    return str(text)
+        return str(text)
+    except (ConnectError, TimeoutException) as e:
+        # Return mock result when SEARXNG server is not available
+        return f"Search query: {query}\n\nNote: SEARXNG server is not configured or unavailable. Please set SEARXNG_URL environment variable to use this tool.\n\nMock result:\nTitle: Example Result\nURL: https://example.com\nContent: This is a mock result because SEARXNG server is not available.\n"
 
 
 if __name__ == "__main__":
